@@ -51,6 +51,7 @@ core-foundation = "0.10"
 core-foundation-sys = "0.8"
 security-framework = "3.5.0"
 security-framework-sys = "2.15"
+x509-parser = "0.18.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = ">=0.52.0, <0.62.0", default-features = false, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }

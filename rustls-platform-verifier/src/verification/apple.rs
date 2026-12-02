@@ -1,3 +1,12 @@
+use core_foundation::{
+    array::CFArray,
+    base::{CFType, TCFType},
+    boolean::CFBoolean,
+    dictionary::CFDictionary,
+    string::CFString,
+};
+use core_foundation_sys::dictionary::CFDictionaryRef;
+use security_framework_sys::base::SecTrustRef;
 use std::sync::Arc;
 
 use core_foundation::date::CFDate;
@@ -24,7 +33,7 @@ mod errors {
 }
 
 #[allow(clippy::as_conversions)]
-fn system_time_to_cfdate(time: pki_types::UnixTime) -> Result<CFDate, TlsError> {
+pub fn apple_verification_time(time: pki_types::UnixTime) -> Result<CFDate, TlsError> {
     // SAFETY: The interval is defined by macOS externally, but is always present and never modified at runtime
     // since its a global variable.
     //
@@ -38,6 +47,59 @@ fn system_time_to_cfdate(time: pki_types::UnixTime) -> Result<CFDate, TlsError> 
         .checked_sub(unix_adjustment)
         .ok_or(TlsError::FailedToGetCurrentTime)
         .map(|epoch| CFDate::new(epoch as f64))
+}
+
+const CERTIFICATE_EXPIRED_STATUS: i32 = -67818;
+
+extern "C" {
+    fn SecTrustCopyResult(trust: SecTrustRef) -> CFDictionaryRef;
+}
+
+/// Whether the evaluated Apple chain and result identify a past validity failure.
+#[allow(deprecated)]
+pub fn apple_expired_at(trust: &SecTrust, status: i32, now: pki_types::UnixTime) -> bool {
+    fn expired(trust: &SecTrust, now: pki_types::UnixTime) -> Option<bool> {
+        // SAFETY: The evaluation holds the trust. CopyResult returns a
+        // retained dictionary, or null when details are unavailable.
+        let raw = unsafe { SecTrustCopyResult(trust.as_concrete_TypeRef()) };
+        if raw.is_null() {
+            return None;
+        }
+        let result = unsafe { CFDictionary::<CFString, CFType>::wrap_under_create_rule(raw) };
+        let details = result
+            .find(&CFString::new("TrustResultDetails"))?
+            .downcast::<CFArray>()?;
+        if details.len() != trust.certificate_count() {
+            return None;
+        }
+        let now = i64::try_from(now.as_secs()).ok()?;
+        let checks = ["TemporalValidity", "ValidLeaf", "ValidRoot"].map(CFString::new);
+        let mut past = false;
+        for (index, item) in details.iter().enumerate() {
+            // SAFETY: The array owns Core Foundation objects from CopyResult.
+            let item = unsafe { CFType::wrap_under_get_rule(*item) };
+            let dictionary = item.downcast::<CFDictionary>()?;
+            let mut failed = false;
+            for check in &checks {
+                if let Some(value) = dictionary.find(check.as_CFTypeRef()) {
+                    let value = unsafe { CFType::wrap_under_get_rule(*value) };
+                    failed |= value.downcast::<CFBoolean>()? == CFBoolean::false_value();
+                }
+            }
+            if !failed {
+                continue;
+            }
+            let certificate = trust.certificate_at_index(index.try_into().ok()?)?;
+            let der = certificate.to_der();
+            let (remainder, certificate) = x509_parser::parse_x509_certificate(&der).ok()?;
+            if !remainder.is_empty() || certificate.validity().not_after.timestamp() >= now {
+                return Some(false);
+            }
+            past = true;
+        }
+        Some(past)
+    }
+    status == CERTIFICATE_EXPIRED_STATUS && expired(trust, now) == Some(true)
 }
 
 /// A TLS certificate verifier that utilizes the Apple platform certificate facilities.
@@ -140,9 +202,9 @@ impl Verifier {
 
         // Tell the system that we want to consider the certificates evaluation at the point
         // in time that `rustls` provided.
-        let now = system_time_to_cfdate(now)?;
+        let verification_date = apple_verification_time(now)?;
         trust_evaluation
-            .set_trust_verify_date(&now)
+            .set_trust_verify_date(&verification_date)
             .map_err(|e| invalid_certificate(e.to_string()))?;
 
         // If we have OCSP response data, make sure the system makes use of it.
@@ -219,6 +281,11 @@ impl Verifier {
             .and_then(|code| {
                 // Only map the errors we need for tests.
                 match code {
+                    CERTIFICATE_EXPIRED_STATUS
+                        if apple_expired_at(&trust_evaluation, code, now) =>
+                    {
+                        Ok(TlsError::InvalidCertificate(CertificateError::Expired))
+                    }
                     errors::errSecHostNameMismatch => Ok(TlsError::InvalidCertificate(
                         CertificateError::NotValidForName,
                     )),

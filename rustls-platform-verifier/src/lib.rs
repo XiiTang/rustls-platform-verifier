@@ -12,6 +12,10 @@ use rustls::{client::WantsClientCert, ClientConfig, ConfigBuilder, WantsVerifier
 
 mod verification;
 pub use verification::Verifier;
+#[cfg(target_vendor = "apple")]
+pub use verification::{apple_expired_at, apple_verification_time};
+#[cfg(windows)]
+pub use verification::{windows_expired_at, windows_verification_time};
 
 // Build the Android module when generating docs so that
 // the Android-specific functions are included regardless of
