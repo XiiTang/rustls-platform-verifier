@@ -6,7 +6,7 @@ use core_foundation::{
     string::CFString,
 };
 use core_foundation_sys::dictionary::CFDictionaryRef;
-use security_framework_sys::base::SecTrustRef;
+use security_framework_sys::trust::SecTrustRef;
 use std::sync::Arc;
 
 use core_foundation::date::CFDate;
