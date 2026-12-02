@@ -11,9 +11,9 @@ use rustls::pki_types::CertificateDer;
 use rustls::{client::WantsClientCert, ClientConfig, ConfigBuilder, WantsVerifier};
 
 mod verification;
-pub use verification::Verifier;
 #[cfg(target_vendor = "apple")]
-pub use verification::{apple_expired_at, apple_verification_time};
+pub use verification::apple_evaluate_client_trust;
+pub use verification::Verifier;
 #[cfg(windows)]
 pub use verification::{windows_expired_at, windows_verification_time};
 
