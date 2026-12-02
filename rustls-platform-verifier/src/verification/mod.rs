@@ -19,7 +19,7 @@ pub use others::Verifier;
 mod apple;
 
 #[cfg(target_vendor = "apple")]
-pub use apple::{apple_expired_at, apple_verification_time, Verifier};
+pub use apple::{apple_evaluate_client_trust, Verifier};
 
 #[cfg(target_os = "android")]
 pub(crate) mod android;

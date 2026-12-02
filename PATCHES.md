@@ -1,35 +1,34 @@
 # Boundless patches
 
-The Windows SSL policy shares one status for both validity bounds.
-Classify expiry only when its live chain and element indexes identify an
-expired certificate at the time supplied to Crypt32.
+The Windows SSL policy shares one status for both validity bounds. Classify
+expiry only when its live chain and element indexes identify an expired
+certificate at the time supplied to Crypt32. Boundless passes the native
+result to the same helper for a client certificate. Upstream v0.7.0 and
+v0.7.1 map `CERT_E_EXPIRED` directly to Rustls expiry. The patch keeps
+upstream's trust inputs, name and purpose checks, and revocation. An
+unavailable index or a future validity failure goes through upstream's
+generic fallback, which carries the original native status. The upstream
+validity report is [#270](https://github.com/rustls/rustls-platform-verifier/issues/270).
 
-Apple also uses one temporal status for both bounds. Use the
-per-certificate result details and corresponding evaluated chain when
-available. A future or ambiguous finding retains the original native
-status. The helpers are used by both trust roles after native policy
-evaluation. Scope and acceptance stay with the native verifier.
+On macOS, use upstream's generic reason for Apple's temporal refusal.
+The same Security.framework status covers both bounds. The upstream generic
+fallback already carries the native description and signed status. Both
+certificate roles now use that fallback through the same evaluation path.
+The server verifier retains upstream's verification time, policies, typed
+name, issuer and revocation results, and the EKU test marker. ClientTrust
+uses the current verification time and retains its invalid-purpose result.
+The previous patch's evaluated-chain and result-detail reads are retired.
+[.NET's Apple chain code](https://github.com/dotnet/runtime/blob/4c3c15ce09e962942f29778d5b36f55beb3b9f98/src/native/libs/System.Security.Cryptography.Native.Apple/pal_x509chain.c#L145-L148)
+likewise groups both validity bounds into `NotTimeValid`.
 
-Boundless `d9cef650b3b9` passed the evaluated-chain regression in both
-trust roles on Windows x86-64 with verifier `3ac5f9aac79e`. The later
-verifier revision `622cb93ace0c` changes only an Apple import relative to
-that Windows candidate. Boundless `2e0db26fa81f` passed the same native
-proof, both DTLS roles and Connector TLS on macOS arm64 with `622cb93ace0c`.
-
-Upstream v0.7.0 and v0.7.1 map the Windows policy status
-`CERT_E_EXPIRED` directly to Rustls expiry. Their Apple error mapping does
-not extract temporal evidence from the evaluated chain. This patch keeps
-the v0.7.0 baseline used by Boundless. It leaves the trust inputs, purpose,
-name checks, revocation, and native fallback in place. The native status
-remains available on generic rejection.
-
-The upstream validity report is open as
-[rustls-platform-verifier #270](https://github.com/rustls/rustls-platform-verifier/issues/270).
-
-The consumers are Boundless's `tls::client_trust` and the shared platform
-verifier used by Connector, DTLS client-side trust and reqwest. Native platform
-regressions cover expired and future leaves, evaluated intermediates, and
-a presented unused intermediate.
+Boundless's `tls::client_trust` and the shared platform verifier used by
+Connector, DTLS client-side trust and reqwest rely on these paths.
+`tls::client_trust::native_trust_preserves_the_platform_validity_result`
+drives expired and future leaves, selected intermediates and a presented
+unused intermediate through both policies. The DTLS role regressions check
+the code and native cause at the Media failure. The CoAP validity peer
+checks the opening answer. Network TLS and native HTTPS exercise the
+outbound verifier through separate integrations.
 
 Use the published Android support package, as the crates.io verifier manifest
 does. Pinning this Git tree leaves the existing Android dependency unchanged.
