@@ -144,6 +144,68 @@ unsafe impl ZeroedWithSize for CERT_CHAIN_ENGINE_CONFIG {
     }
 }
 
+/// The FILETIME supplied to native trust for this evaluation.
+#[allow(clippy::as_conversions)]
+pub fn windows_verification_time(now: pki_types::UnixTime) -> Option<FILETIME> {
+    const SECONDS_TO_UNIX_EPOCH: u64 = 11_644_473_600;
+    let ticks = now
+        .as_secs()
+        .checked_add(SECONDS_TO_UNIX_EPOCH)?
+        .checked_mul(10_000_000)?;
+    Some(FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    })
+}
+
+fn filetime_ticks(time: &FILETIME) -> u64 {
+    (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
+}
+
+/// Whether the policy's indicated chain element proves past validity.
+///
+/// # Safety
+/// The evaluated chain and the nested arrays returned by Crypt32 must stay
+/// live throughout this call. The status and time must come from that evaluation.
+pub unsafe fn windows_expired_at(
+    context: *const CERT_CHAIN_CONTEXT,
+    status: &CERT_CHAIN_POLICY_STATUS,
+    time: &FILETIME,
+) -> bool {
+    fn index(index: i32, count: u32) -> Option<usize> {
+        let index = u32::try_from(index).ok()?;
+        if index >= count {
+            return None;
+        }
+        usize::try_from(index).ok()
+    }
+    #[allow(clippy::as_conversions)]
+    if status.dwError as i32 != CERT_E_EXPIRED {
+        return false;
+    }
+
+    // SAFETY: The caller holds the native context. Check each index against
+    // the corresponding native array and reject absent evidence.
+    let selected = unsafe {
+        (|| {
+            let context = context.as_ref()?;
+            let chain = index(status.lChainIndex, context.cChain)?;
+            if context.rgpChain.is_null() {
+                return None;
+            }
+            let chain = (*context.rgpChain.add(chain)).as_ref()?;
+            let element = index(status.lElementIndex, chain.cElement)?;
+            if chain.rgpElement.is_null() {
+                return None;
+            }
+            let element = (*chain.rgpElement.add(element)).as_ref()?;
+            let certificate = element.pCertContext.as_ref()?.pCertInfo.as_ref()?;
+            Some(filetime_ticks(&certificate.NotAfter))
+        })()
+    };
+    selected.is_some_and(|end| end < filetime_ticks(time))
+}
+
 struct CertChain {
     inner: NonNull<CERT_CHAIN_CONTEXT>,
 }
@@ -436,25 +498,7 @@ impl CertificateStore {
         };
         parameters.RequestedUsage = usage;
 
-        #[allow(clippy::as_conversions)]
-        let time = {
-            /// Seconds between Jan 1st, 1601 and Jan 1, 1970.
-            const UNIX_ADJUSTMENT: std::time::Duration =
-                std::time::Duration::from_secs(11_644_473_600);
-
-            let since_unix_epoch = now.as_secs();
-
-            // Convert the duration from the UNIX epoch to the Window one, and then convert
-            // the result into a `FILETIME` structure.
-
-            let since_windows_epoch = since_unix_epoch + UNIX_ADJUSTMENT.as_secs();
-            let intervals = (since_windows_epoch * 1_000_000_000) / 100;
-
-            FILETIME {
-                dwLowDateTime: (intervals & u32::MAX as u64) as u32,
-                dwHighDateTime: (intervals >> 32) as u32,
-            }
-        };
+        let time = windows_verification_time(now).ok_or(TlsError::FailedToGetCurrentTime)?;
 
         // `CERT_CHAIN_REVOCATION_CHECK_END_CERT` only checks revocation for end cert. See the crate's revocation documentation
         // for more details.
@@ -682,7 +726,14 @@ impl Verifier {
                 InvalidCertificate(CertificateError::NotValidForName)
             }
             CRYPT_E_REVOKED => InvalidCertificate(CertificateError::Revoked),
-            CERT_E_EXPIRED => InvalidCertificate(CertificateError::Expired),
+            CERT_E_EXPIRED
+                if windows_verification_time(now).is_some_and(|time| {
+                    // SAFETY: The status refers to the live chain built at now.
+                    unsafe { windows_expired_at(cert_chain.inner.as_ptr(), &status, &time) }
+                }) =>
+            {
+                InvalidCertificate(CertificateError::Expired)
+            }
             CERT_E_UNTRUSTEDROOT => InvalidCertificate(CertificateError::UnknownIssuer),
             CERT_E_WRONG_USAGE => InvalidCertificate(CertificateError::InvalidPurpose),
             error_num => {
