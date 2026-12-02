@@ -23,6 +23,9 @@ the v0.7.0 baseline used by Boundless. It leaves the trust inputs, purpose,
 name checks, revocation, and native fallback in place. The native status
 remains available on generic rejection.
 
+The upstream validity report is open as
+[rustls-platform-verifier #270](https://github.com/rustls/rustls-platform-verifier/issues/270).
+
 The consumers are Boundless's `tls::client_trust` and the shared platform
 verifier used by Connector, DTLS client-side trust and reqwest. Native platform
 regressions cover expired and future leaves, evaluated intermediates, and
