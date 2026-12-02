@@ -23,3 +23,6 @@ The consumers are Boundless's `tls::client_trust` and the shared platform
 verifier used by Connector, DTLS client-side trust and reqwest. Native platform
 regressions cover expired and future leaves, evaluated intermediates, and
 a presented unused intermediate.
+
+Use the published Android support package, as the crates.io verifier manifest
+does. Pinning this Git tree leaves the existing Android dependency unchanged.
