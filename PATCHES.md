@@ -10,7 +10,11 @@ available. A future or ambiguous finding retains the original native
 status. The helpers are used by both trust roles after native policy
 evaluation. Scope and acceptance stay with the native verifier.
 
-Native macOS and Windows regression runs are pending integration.
+Boundless `d9cef650b3b9` passed the evaluated-chain regression in both
+trust roles on Windows x86-64 with verifier `3ac5f9aac79e`. The later
+verifier revision `622cb93ace0c` changes only an Apple import relative to
+that Windows candidate. Boundless `2e0db26fa81f` passed the same native
+proof, both DTLS roles and Connector TLS on macOS arm64 with `622cb93ace0c`.
 
 Upstream v0.7.0 and v0.7.1 map the Windows policy status
 `CERT_E_EXPIRED` directly to Rustls expiry. Their Apple error mapping does
