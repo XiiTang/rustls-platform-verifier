@@ -1,5 +1,7 @@
 # Boundless patches
 
+Based on upstream v0.7.1 (`252e251`, tag `v/0.7.1`).
+
 The Windows SSL policy shares one status for both validity bounds. Classify
 expiry only when its live chain and element indexes identify an expired
 certificate at the time supplied to Crypt32. Boundless passes the native
@@ -31,4 +33,5 @@ checks the opening answer. Network TLS and native HTTPS exercise the
 outbound verifier through separate integrations.
 
 Use the published Android support package, as the crates.io verifier manifest
-does. Pinning this Git tree leaves the existing Android dependency unchanged.
+does (0.2.0 for v0.7.1). Pinning this Git tree leaves the published Android
+dependency unchanged.
