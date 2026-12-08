@@ -2,6 +2,12 @@
 
 Based on upstream v0.7.1 (`252e251`, tag `v/0.7.1`).
 
+The Windows `windows-sys` requirement is `0.61.2` instead of upstream's
+`>=0.52.0, <0.62.0`. Boundless's `tls::client_trust` passes `windows-sys`
+0.61 chain, policy and `FILETIME` types through the patched Windows helpers,
+so the verifier must resolve to the same `windows-sys` as Boundless; the
+wider range let Cargo pick 0.52.
+
 The Windows SSL policy shares one status for both validity bounds. Classify
 expiry only when its live chain and element indexes identify an expired
 certificate at the time supplied to Crypt32. Boundless passes the native
